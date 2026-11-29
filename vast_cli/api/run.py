@@ -286,6 +286,10 @@ def _rent_offer(filters: AvailableInstancesFilter, options, label, log, skip=())
             raise
     if tried:
         raise RuntimeError(f"all {tried} matching offers were taken")
+    _raise_no_offer(filters, skipped)
+
+
+def _raise_no_offer(filters: AvailableInstancesFilter, skipped):
     if skipped:
         raise RuntimeError(
             f"all {skipped} matching offers are on machines that failed recently"
@@ -297,6 +301,16 @@ def _rent_offer(filters: AvailableInstancesFilter, options, label, log, skip=())
         )
     found = ", ".join(f"{name} gives {n}" for name, n in blocking.items())
     raise RuntimeError(f"no offer matched the filter; {found}")
+
+
+def check_offers(filters: AvailableInstancesFilter):
+    offers = list(get_available_instances(filters))
+    skip = bad_machine_cache()
+    usable = [o for o in offers if o["machine_id"] not in skip]
+    if not usable:
+        _raise_no_offer(filters, len(offers))
+    prices = [o["price"] for o in usable]
+    return f"{len(usable)} offers match, ${min(prices):.2f}/h to ${max(prices):.2f}/h"
 
 
 REAP_STATE = os.path.expanduser(

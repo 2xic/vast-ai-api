@@ -2,7 +2,7 @@ from setuptools import setup
 
 setup(
     name="vast_cli",
-    version="0.1.2",
+    version="0.1.3",
     packages=[
         "vast_cli",
         "vast_cli.api",

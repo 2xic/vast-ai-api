@@ -4,6 +4,7 @@ import os
 import shlex
 import signal
 import sys
+from importlib import metadata
 
 from vast_cli.api import AvailableInstancesFilter, InstanceOptions, client, run
 
@@ -127,6 +128,8 @@ def _split_ssh(argv):
 
 def main():
     parser = argparse.ArgumentParser(prog="vast")
+    version = f"vast {metadata.version('vast_cli')}"
+    parser.add_argument("--version", action="version", version=version)
     sub = parser.add_subparsers(dest="command", required=True)
 
     launch_p = sub.add_parser(
@@ -184,6 +187,11 @@ def main():
     )
     _add_any_host(launch_p)
     _add_detach(launch_p)
+    launch_p.add_argument(
+        "--check",
+        action="store_true",
+        help="only report whether an offer matches; rent nothing",
+    )
     _add_skip_machines(launch_p)
     _add_offer_filters(launch_p)
 
@@ -319,7 +327,7 @@ def _do_bundle(args):
 
 
 def _do_launch(args):
-    if not args.bundle and not args.src:
+    if not args.check and not args.bundle and not args.src:
         sys.exit("launch needs a src dir or --bundle")
     options = InstanceOptions()
     options.disk_space = args.disk
@@ -340,6 +348,9 @@ def _do_launch(args):
         min_reliability=args.min_reliability,
         min_cuda=options.cuda_version(),
     )
+    if args.check:
+        print(run.check_offers(filters))
+        return 0
     label = args.label or os.path.basename(os.path.normpath(args.src or "."))
     if not label:
         sys.exit("could not derive a label; pass --label")
