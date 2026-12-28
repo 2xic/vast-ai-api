@@ -39,6 +39,14 @@ LOG_CHUNK = 1048576
 
 logger = logging.getLogger("vast_cli")
 
+GPU_WINDOW_S = 30
+GPU_FIELDS = "--query-gpu=timestamp,index,utilization.gpu,memory.used --format=csv,noheader,nounits"
+GPU_AVERAGE = (
+    f"awk -F', *' -v t=\"$(date -d @$(($(date +%s) - {GPU_WINDOW_S})) '+%Y/%m/%d %H:%M:%S')\" "
+    "'$1 >= t {u[$2] += $3; n[$2]++; if ($1 >= mt[$2]) {m[$2] = $4; mt[$2] = $1}} "
+    "END {for (i = 0; i in n; i++) printf \"%s%d%%/%.0fG\", (i ? \",\" : \"\"), u[i] / n[i], m[i] / 1024}'"
+)
+
 JOB_SH = (
     "#!/bin/sh\n"
     'cd "$(dirname "$0")"\n'
@@ -46,13 +54,16 @@ JOB_SH = (
     "echo $$ > PGID.tmp && mv -f PGID.tmp PGID\n"
     "( trap '' TERM; while :; do touch HEARTBEAT; sleep 20; done ) &\n"
     "HB=$!\n"
+    f"( trap '' TERM; while :; do for f in a b; do timeout --foreground -s KILL {GPU_WINDOW_S} nvidia-smi {GPU_FIELDS} -lms 500 -f GPU.$f.log 2>/dev/null; "
+    "[ $? -eq 137 ] || sleep 5; done; done ) &\n"
+    "GS=$!\n"
     "trap true TERM\n"
     "[ -f .env ] && . ./.env\n"
     f"export VAST_RECYCLE_EXIT={RECYCLE_EXIT}\n"
     "export VAST_JOB=1\n"
     "sh run.sh > run.log 2>&1\n"
     "rc=$?\n"
-    'kill -KILL "$HB" 2>/dev/null\n'
+    'kill -KILL "$HB" "$GS" 2>/dev/null\n'
     "echo $rc > EXIT_CODE.tmp && mv -f EXIT_CODE.tmp EXIT_CODE\n"
 )
 
@@ -690,8 +701,8 @@ PROBE = (
     f'A=$([ "$HB" != "-" ] && echo $(($(date +%s) - HB)) || echo -); '
     f"SV=$(stat -c %Y {REMOTE_DIR}/SUPERVISED 2>/dev/null || echo -); "
     f'S=$([ "$SV" != "-" ] && echo $(($(date +%s) - SV)) || echo -); '
-    f"U=$(timeout 10 nvidia-smi --query-gpu=utilization.gpu "
-    f"--format=csv,noheader,nounits 2>/dev/null | tr '\\n' ',' | sed 's/,$//'); "
+    f"U=$(cat {REMOTE_DIR}/GPU.a.log {REMOTE_DIR}/GPU.b.log 2>/dev/null | {GPU_AVERAGE}); "
+    f'[ -n "$U" ] || U=$(timeout 10 nvidia-smi {GPU_FIELDS} 2>/dev/null | {GPU_AVERAGE}); '
     f"printf 'job=%s\\nexit_code=%s\\nmtime=%s\\nhold=%s\\n"
     f"has_pgid=%s\\nhb_age=%s\\ngpu=%s\\n"
     f"sup_age=%s\\n' "

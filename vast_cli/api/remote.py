@@ -37,9 +37,7 @@ def excluded(name, root="."):
 
 SSH_OPTS = [
     "-o",
-    "StrictHostKeyChecking=no",
-    "-o",
-    "UserKnownHostsFile=/dev/null",
+    "StrictHostKeyChecking=accept-new",
     "-o",
     "LogLevel=ERROR",
     "-o",
@@ -94,6 +92,12 @@ def _mux_dir():
     return path
 
 
+def _known_hosts(inst):
+    path = os.path.expanduser("~/.cache/vast/known_hosts")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    return os.path.join(path, str(inst["id"]))
+
+
 def _mux_opts(inst, host, port):
     key = hashlib.sha256(f"{inst['id']}@{host}:{port}".encode()).hexdigest()[:8]
     sock = os.path.join(_mux_dir(), f"{inst['id']}-{key}")
@@ -113,6 +117,8 @@ def _argv(inst, host, port, ssh_args=(), mux=True):
     return [
         "ssh",
         *SSH_OPTS,
+        "-o",
+        f"UserKnownHostsFile={_known_hosts(inst)}",
         *(_mux_opts(inst, host, port) if mux else ["-o", "ControlPath=none"]),
         "-p",
         str(port),

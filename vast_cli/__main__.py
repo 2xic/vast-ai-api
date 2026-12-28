@@ -39,7 +39,7 @@ def _print_ps(rows):
     cw = max([len("CC"), *(len(str(r.get("country", "-"))) for r in rows)])
     print(
         f"{'ID':>10}  {'MACHINE':>8}  {'CC':<{cw}} {'LABEL':<{lw}} {'STATE':<{sw}} "
-        f"{'AGE':<10} {'LEFT':<10} GPU%"
+        f"{'AGE':<10} {'LEFT':<10} GPU ({run.GPU_WINDOW_S}s avg util/last mem)"
     )
     for r, state in zip(rows, states, strict=True):
         print(
