@@ -353,6 +353,16 @@ def main():
         sys.exit(1)
 
 
+def _config_value(action, value):
+    if action.type is None or isinstance(value, bool):
+        return value
+    if isinstance(value, list):
+        if any(isinstance(v, bool) for v in value):
+            sys.exit(f"--{action.dest}: yaml read {value}; quote codes like 'no'")
+        value = ",".join(map(str, value))
+    return action.type(str(value))
+
+
 def _apply_config(args, launch_p):
     if args.config is None:
         if args.machine is not None:
@@ -362,9 +372,10 @@ def _apply_config(args, launch_p):
         spec = machines.pick(args.config, args.machine)
     except ValueError as e:
         sys.exit(str(e))
-    for key in ("gpu", "gpus", "price", "disk", "max_age"):
-        if key in spec and getattr(args, key) == launch_p.get_default(key):
-            setattr(args, key, spec[key])
+    actions = {a.dest: a for a in launch_p._actions}
+    for key in set(spec) & set(actions) - {"skip_machines", "path"}:
+        if getattr(args, key) == launch_p.get_default(key):
+            setattr(args, key, _config_value(actions[key], spec[key]))
     args.skip_machines = tuple(
         sorted({*args.skip_machines, *map(int, spec.get("skip_machines", []))})
     )

@@ -2,7 +2,23 @@ from pathlib import Path
 
 import yaml
 
-KEYS = ("gpu", "gpus", "price", "disk", "max_age", "skip_machines", "paths")
+KEYS = (
+    "gpu",
+    "gpus",
+    "gpu_ram",
+    "price",
+    "disk",
+    "image",
+    "up",
+    "down",
+    "countries",
+    "min_reliability",
+    "direct_port",
+    "any_host",
+    "max_age",
+    "skip_machines",
+    "paths",
+)
 
 
 def _read(path):

@@ -512,6 +512,34 @@ def a_config_machine_block_overrides_launch_yaml_defaults():
 
 
 @case
+def offer_filters_and_image_come_from_the_config():
+    got = _config_launch(
+        {
+            "launch.yaml": "min_reliability: 0.98\ndirect_port: true\n"
+            "down: 500\nup: 200\n",
+            "bench.yaml": "machine:\n  gpu: H100 SXM\n  price: 3.0\n"
+            "  countries: ['no', se]\n  image: repo:tag\n  any_host: true\n",
+        },
+        [],
+    )
+    f = got["filters"]
+    assert (f.min_reliability, f.direct_port, f.mbps_down, f.mbps_up) == (
+        0.98,
+        True,
+        500.0,
+        200.0,
+    ), f"{f}"
+    assert (f.countries, f.verified) == (("NO", "SE"), False), f"{f}"
+    assert got["options"].docker_image == "repo:tag", f"{got['options']}"
+
+
+@case
+def an_unquoted_yaml_country_no_fails_instead_of_dropping_norway():
+    bench = "machine: {gpu: X, price: 1, countries: [no, se]}\n"
+    assert _config_launch({"bench.yaml": bench}, []) == {}, "no launch with [False]"
+
+
+@case
 def a_cli_flag_beats_the_config():
     got = _config_launch(
         {"bench.yaml": "machine: {gpu: H100 SXM, price: 3.0}\n"}, ["--price", "1.5"]
