@@ -99,6 +99,12 @@ class AvailableInstancesFilter:
 OFFER_LIMIT = 64
 
 
+def gpu_names(value):
+    if isinstance(value, str):
+        value = value.split(",")
+    return tuple(n.strip() for n in value or () if n.strip())
+
+
 def _offer(i):
     return {
         "id": i["id"],
@@ -129,8 +135,11 @@ def get_available_instances(
     }
     if options.verified:
         search["verified"] = {"eq": True}
-    if options.gpu_name:
-        search["gpu_name"] = {"eq": options.gpu_name}
+    names = gpu_names(options.gpu_name)
+    if names:
+        search["gpu_name"] = (
+            {"eq": names[0]} if len(names) == 1 else {"in": list(names)}
+        )
     elif options.skip_gpus:
         search["gpu_name"] = {"notin": list(options.skip_gpus)}
     if options.min_cuda:

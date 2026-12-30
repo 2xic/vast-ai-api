@@ -120,6 +120,7 @@ def _market(rows, cap=64):
             r
             for r in rows
             if r["gpu_name"] == name.get("eq", r["gpu_name"])
+            and r["gpu_name"] in name.get("in", [r["gpu_name"]])
             and r["gpu_name"] not in name.get("notin", ())
             and r["gpu_ram"] >= q.get("gpu_ram", {}).get("gte", 0)
         ]
@@ -258,6 +259,40 @@ def a_server_that_ignores_notin_fails_loudly():
             assert "notin" in str(e), e
         else:
             raise AssertionError(f"an incomplete list must not be returned: {got}")
+
+
+@case
+def a_comma_gpu_list_searches_every_listed_model_and_one_name_stays_exact():
+    rows = [
+        _raw_offer(1),
+        {**_raw_offer(2), "gpu_name": "H100 SXM"},
+        {**_raw_offer(3), "gpu_name": "H100 NVL"},
+    ]
+    fake, asked = _market(rows)
+    with _patched(client, _request=fake):
+        both = client.AvailableInstancesFilter(gpu_name="H100 SXM, H100 NVL")
+        got = sorted(o["gpu"] for o in client.get_available_instances(both))
+        one = client.AvailableInstancesFilter(gpu_name="H100 SXM")
+        list(client.get_available_instances(one))
+    assert asked[0]["gpu_name"] == {"in": ["H100 SXM", "H100 NVL"]}, asked[0]
+    assert got == ["H100 NVL", "H100 SXM"], f"both models must match: {got}"
+    assert asked[1]["gpu_name"] == {"eq": "H100 SXM"}, asked[1]
+
+
+@case
+def a_gpu_list_accepts_any_listed_model_on_rerun():
+    want = {"gpu": "H100 SXM,H100 NVL"}
+    assert run._mismatch({"gpu": "H100 NVL"}, want) == ""
+    assert run._mismatch({"gpu": "RTX 4090"}, want), (
+        "a model not in the list is refused"
+    )
+
+
+@case
+def a_yaml_gpu_list_reaches_the_offer_search():
+    got = _config_launch({"bench.yaml": "machine: {gpu: [H100 SXM, H100 NVL]}\n"}, [])
+    names = client.gpu_names(got["filters"].gpu_name)
+    assert names == ("H100 SXM", "H100 NVL"), names
 
 
 @case

@@ -155,7 +155,10 @@ def main():
     )
     launch_p.add_argument("--gpus", type=int, default=1)
     launch_p.add_argument(
-        "--gpu", default=None, metavar="NAME", help="exact GPU model, e.g. 'H100 SXM'"
+        "--gpu",
+        default=None,
+        metavar="NAME",
+        help="exact GPU model, or a comma list, e.g. 'H100 SXM,H100 NVL'",
     )
     launch_p.add_argument(
         "--gpu-ram", type=float, default=0, metavar="GB", help="minimum memory per GPU"
@@ -256,7 +259,11 @@ def main():
     rr.add_argument(
         "--max-age", type=int, default=None, help="override max-age (default: reuse)"
     )
-    rr.add_argument("--gpu", default=None, help="refuse a node with another GPU model")
+    rr.add_argument(
+        "--gpu",
+        default=None,
+        help="refuse a node with a GPU model not in this comma list",
+    )
     rr.add_argument("--gpus", type=int, default=None, help="refuse fewer GPUs")
     rr.add_argument("--disk", type=int, default=None, help="refuse a smaller disk (GB)")
     rr.add_argument(

@@ -18,6 +18,7 @@ from vast_cli.api.client import (
     delete_instance,
     get_available_instances,
     get_running_instances,
+    gpu_names,
     list_ssh_keys,
     wait_until_ready,
 )
@@ -309,7 +310,8 @@ def _raise_no_offer(filters: AvailableInstancesFilter, skipped):
     blocking = _blocking_filters(filters)
     if not blocking:
         raise RuntimeError(
-            f"no {filters.gpu_name or 'GPU'} offer, even with each filter relaxed"
+            f"no {' or '.join(gpu_names(filters.gpu_name)) or 'GPU'} offer, "
+            "even with each filter relaxed"
         )
     found = ", ".join(f"{name} gives {n}" for name, n in blocking.items())
     raise RuntimeError(f"no offer matched the filter; {found}")
@@ -624,7 +626,7 @@ def _reset_node(inst, log):
 
 def _mismatch(inst, want):
     checks = {
-        "gpu": lambda have, asked: have == asked,
+        "gpu": lambda have, asked: have in gpu_names(asked),
         "num_gpus": lambda have, asked: have is not None and have >= asked,
         "disk": lambda have, asked: have is not None and have >= asked,
     }
