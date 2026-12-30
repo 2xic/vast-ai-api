@@ -70,6 +70,8 @@ CASES = [
     ("crash_hold", INST, P(alive=False, hold=True), NOW + 100, None),
     ("alive_past_maxage", INST, P(alive=True), NOW + 10_001, "destroy"),
     ("alive_in_maxage", INST, P(alive=True), NOW + 50, None),
+    ("node_max_age_extends_limit", INST, P(node_max_age=20_000), NOW + 10_001, None),
+    ("node_max_age_shortens_limit", INST, P(node_max_age=500), NOW + 501, "destroy"),
     ("exit_zero", INST, P(exit_code="0"), NOW, "destroy"),
     ("exit_nonzero_hold", INST, P(exit_code="1", hold=True), NOW, None),
     ("exit_nonzero_past_grace", INST, OLD_EXIT_CODE, NOW, "destroy"),

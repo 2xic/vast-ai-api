@@ -419,6 +419,113 @@ def the_skip_machines_list_reaches_the_offer_filter():
     assert got.skip_machines == (7, 9), f"every id must reach the search: {got}"
 
 
+def _config_launch(files, argv):
+    seen = {}
+    with (
+        tempfile.TemporaryDirectory() as d,
+        _patched(
+            main_mod.run,
+            local_pubkey=lambda: "k",
+            key_on_account=lambda k: True,
+            launch=lambda *a, **k: seen.update(
+                filters=a[2], options=a[3], label=a[4], cmd=a[1], **k
+            ),
+        ),
+    ):
+        for name, text in files.items():
+            with open(os.path.join(d, name), "w") as f:
+                f.write(text)
+        sys.argv = [
+            "vast",
+            "launch",
+            "/tmp",
+            "--cmd",
+            "run --machine {machine}",
+            "--config",
+            os.path.join(d, "bench.yaml"),
+            *argv,
+        ]
+        with contextlib.suppress(SystemExit):
+            main_mod.main()
+    return seen
+
+
+DEFAULTS_YAML = (
+    "paths: [./.env]\nskip_machines: [5]\ndisk: 40\n"
+    "machine: {gpu: RTX 4090, price: 0.5}\n"
+)
+
+
+@case
+def a_config_machine_block_overrides_launch_yaml_defaults():
+    got = _config_launch(
+        {
+            "launch.yaml": DEFAULTS_YAML,
+            "bench.yaml": "machine: {gpu: H100 SXM, price: 3.0}\njobs: []\n",
+        },
+        [],
+    )
+    f = got["filters"]
+    assert (f.gpu_name, f.max_dollar_price_hour, f.min_disk_space_gb) == (
+        "H100 SXM",
+        3.0,
+        40,
+    ), f"{f}"
+    assert f.skip_machines == (5,), f"launch.yaml skip list lost: {f.skip_machines}"
+    assert got["paths"] == ["./.env"], f"launch.yaml paths lost: {got['paths']}"
+    assert got["label"] == "bench", f"label should be the yaml stem: {got['label']}"
+
+
+@case
+def a_cli_flag_beats_the_config():
+    got = _config_launch(
+        {"bench.yaml": "machine: {gpu: H100 SXM, price: 3.0}\n"}, ["--price", "1.5"]
+    )
+    assert got["filters"].max_dollar_price_hour == 1.5, "explicit --price must win"
+
+
+@case
+def a_named_machine_gets_its_own_spec_label_and_cmd():
+    bench = (
+        "machine: {gpu: H100 SXM, price: 3.0}\nmachines:\n"
+        "  - {name: big, gpus: 8, max_age: 600}\n  - {name: small, gpu: RTX 4090}\n"
+    )
+    got = _config_launch({"bench.yaml": bench}, ["--machine", "big"])
+    assert (got["filters"].gpu_name, got["filters"].min_gpu) == ("H100 SXM", 8), (
+        f"{got['filters']}"
+    )
+    assert got["max_age"] == 600, f"machine max_age lost: {got['max_age']}"
+    assert got["label"] == "bench-big", f"{got['label']}"
+    assert got["cmd"] == "run --machine big", f"{got['cmd']}"
+
+
+@case
+def machines_without_a_choice_or_with_a_wrong_one_launch_nothing():
+    bench = (
+        "machines:\n  - {name: a, gpu: X, price: 1}\n  - {name: b, gpu: Y, price: 1}\n"
+    )
+    assert _config_launch({"bench.yaml": bench}, []) == {}, (
+        "no --machine must not launch"
+    )
+    assert _config_launch({"bench.yaml": bench}, ["--machine", "c"]) == {}, (
+        "unknown machine must not launch"
+    )
+    assert (
+        _config_launch(
+            {"bench.yaml": "machine: {gpu: X, price: 1}\n"}, ["--machine", "a"]
+        )
+        == {}
+    ), "--machine on a config without machines: must not launch"
+
+
+@case
+def a_node_max_age_sets_the_cached_unreachable_deadline():
+    job = {"launched_at": 1000, "max_age_s": 86_400}
+    assert run._account({}, {"job": job, "node_max_age": 500}, 2000) == {
+        "deadline": 1500
+    }
+
+
 @case
 def the_label_is_the_first_non_flag_word():
     split = main_mod._split_ssh

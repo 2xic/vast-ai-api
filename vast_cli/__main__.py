@@ -1,4 +1,5 @@
 import argparse
+import json
 import logging
 import os
 import shlex
@@ -6,7 +7,13 @@ import signal
 import sys
 from importlib import metadata
 
-from vast_cli.api import AvailableInstancesFilter, InstanceOptions, client, run
+from vast_cli.api import (
+    AvailableInstancesFilter,
+    InstanceOptions,
+    client,
+    machines,
+    run,
+)
 
 
 def _fmt_dur(s):
@@ -194,6 +201,22 @@ def main():
     )
     _add_skip_machines(launch_p)
     _add_offer_filters(launch_p)
+    launch_p.add_argument(
+        "--config",
+        default=None,
+        metavar="YAML",
+        help="read the machine: or machines: launch spec from this yaml",
+    )
+    launch_p.add_argument(
+        "--machine",
+        default=None,
+        help="entry of machines: to launch; fills {machine} in --cmd",
+    )
+
+    mc = sub.add_parser(
+        "machines", help="print the launch spec of each machine in a yaml"
+    )
+    mc.add_argument("config", help="yaml with machine: or machines:")
 
     b = sub.add_parser(
         "bundle",
@@ -307,6 +330,8 @@ def main():
     argv, ssh_args = _split_ssh(sys.argv[1:])
     args = parser.parse_args(argv)
     args.ssh_args = ssh_args
+    if args.command == "launch":
+        _apply_config(args, launch_p)
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S"
     )
@@ -319,6 +344,26 @@ def main():
     except Exception as e:
         print(f"{args.command} failed: {e}", file=sys.stderr)
         sys.exit(1)
+
+
+def _apply_config(args, launch_p):
+    if args.config is None:
+        if args.machine is not None:
+            sys.exit("--machine needs --config")
+        return
+    try:
+        spec = machines.pick(args.config, args.machine)
+    except ValueError as e:
+        sys.exit(str(e))
+    for key in ("gpu", "gpus", "price", "disk", "max_age"):
+        if key in spec and getattr(args, key) == launch_p.get_default(key):
+            setattr(args, key, spec[key])
+    args.skip_machines = tuple(
+        sorted({*args.skip_machines, *map(int, spec.get("skip_machines", []))})
+    )
+    args.path = [*spec.get("paths", []), *args.path]
+    args.label = args.label or spec["label"]
+    args.cmd = args.cmd.replace("{machine}", args.machine or "")
 
 
 def _do_bundle(args):
@@ -404,6 +449,9 @@ def _dispatch(args):
                 detach=args.detach,
             )
         )
+    elif args.command == "machines":
+        for spec in machines.load(args.config):
+            print(json.dumps(spec))
     elif args.command == "exec":
         sys.exit(run.exec_on(args.label, cmd=" ".join(args.cmd) or None))
     elif args.command == "ssh":

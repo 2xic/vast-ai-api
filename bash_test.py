@@ -217,6 +217,36 @@ def write_job_roundtrips_marker():
     assert p["job"]["max_age_s"] == 12345, f"JOB marker not updated: {p['job']}"
 
 
+@case
+def a_node_max_age_file_replaces_the_launch_limit():
+    reset(JOB)
+    dexec(f"echo 500 > {REMOTE_DIR}/MAX_AGE")
+    p = _probe(INST)
+    assert p["node_max_age"] == 500, f"MAX_AGE not read: {p['node_max_age']}"
+    assert run._max_age(p) == 500, f"limit ignores MAX_AGE: {run._max_age(p)}"
+
+
+@case
+def a_huge_node_max_age_is_capped_and_garbage_is_ignored():
+    reset(JOB)
+    dexec(f"echo 99999999 > {REMOTE_DIR}/MAX_AGE")
+    assert _probe(INST)["node_max_age"] == run.MAX_AGE_CAP_S, "no cap on MAX_AGE"
+    dexec(f"echo soon > {REMOTE_DIR}/MAX_AGE")
+    p = _probe(INST)
+    assert p["node_max_age"] is None, f"garbage MAX_AGE parsed: {p['node_max_age']}"
+    assert run._max_age(p) == JOB["max_age_s"], (
+        "garbage must fall back to the JOB limit"
+    )
+
+
+@case
+def a_rerun_reset_drops_the_old_node_max_age():
+    reset(JOB)
+    dexec(f"echo 500 > {REMOTE_DIR}/MAX_AGE")
+    _reset_node(INST, lambda m: None)
+    assert _probe(INST)["node_max_age"] is None, "stale MAX_AGE survived the reset"
+
+
 def main():
     remote.run = fake_run
     run.remote.run = fake_run

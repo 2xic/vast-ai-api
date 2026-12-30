@@ -10,6 +10,7 @@ setup(
     install_requires=[
         "requests",
         "python-dotenv",
+        "pyyaml",
     ],
     entry_points={
         "console_scripts": [

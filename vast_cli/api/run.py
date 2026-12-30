@@ -26,6 +26,7 @@ REMOTE_DIR = "/root/proj"
 LABEL_PREFIX = "vrun:"
 LAUNCH_GRACE_S = 1800
 DEFAULT_MAX_AGE_S = 86400
+MAX_AGE_CAP_S = 2 * 86400
 BACKSTOP_SLACK_S = 3600
 UNREACHABLE_PROBES = 6
 UNREACHABLE_S = 1500
@@ -354,7 +355,7 @@ def _account(seen, p, now):
             "since": seen.get("since", now),
         }
     job = p["job"]
-    return {"deadline": job["launched_at"] + job["max_age_s"]} if job else {}
+    return {"deadline": job["launched_at"] + _max_age(p)} if job else {}
 
 
 def _wait_gone(inst_id, timeout=300, poll=5):
@@ -616,7 +617,7 @@ def _reset_node(inst, log):
     remote.run(
         inst,
         f"{_killgroup('KILL')}; "
-        f"rm -f {REMOTE_DIR}/EXIT_CODE {REMOTE_DIR}/PGID {REMOTE_DIR}/HEARTBEAT",
+        f"cd {REMOTE_DIR} && rm -f EXIT_CODE PGID HEARTBEAT MAX_AGE",
         timeout=30,
     )
 
@@ -703,11 +704,21 @@ PROBE = (
     f'S=$([ "$SV" != "-" ] && echo $(($(date +%s) - SV)) || echo -); '
     f"U=$(cat {REMOTE_DIR}/GPU.a.log {REMOTE_DIR}/GPU.b.log 2>/dev/null | {GPU_AVERAGE}); "
     f'[ -n "$U" ] || U=$(timeout 10 nvidia-smi {GPU_FIELDS} 2>/dev/null | {GPU_AVERAGE}); '
+    f"X=$(cat {REMOTE_DIR}/MAX_AGE 2>/dev/null); "
     f"printf 'job=%s\\nexit_code=%s\\nmtime=%s\\nhold=%s\\n"
     f"has_pgid=%s\\nhb_age=%s\\ngpu=%s\\n"
-    f"sup_age=%s\\n' "
-    f'"$J" "$D" "$M" "$H" "$G" "$A" "$U" "$S"'
+    f"sup_age=%s\\nnode_max_age=%s\\n' "
+    f'"$J" "$D" "$M" "$H" "$G" "$A" "$U" "$S" "$X"'
 )
+
+
+def _node_max_age(text):
+    text = text.strip()
+    return min(int(text), MAX_AGE_CAP_S) if text.isdigit() else None
+
+
+def _max_age(p):
+    return p.get("node_max_age") or p["job"]["max_age_s"]
 
 
 def _probe(inst, claim=False):
@@ -728,6 +739,7 @@ def _probe(inst, claim=False):
             "alive": hb != "-" and int(hb) < HEARTBEAT_STALE_S,
             "gpu": f.get("gpu") or "-",
             "supervised": sup != "-" and int(sup) < SUPERVISED_FRESH_S,
+            "node_max_age": _node_max_age(f.get("node_max_age", "")),
         }
     except Exception:
         return None
@@ -766,6 +778,8 @@ def set_max_age(label, max_age):
     job = p["job"]
     job["max_age_s"] = max_age
     _write_job(inst, job)
+    remote.run(inst, f"rm -f {REMOTE_DIR}/MAX_AGE", timeout=30)
+    p["node_max_age"] = None
     return {
         "id": inst["id"],
         "label": label,
@@ -843,7 +857,7 @@ def _decide_running(p, now):
         if p["hold"]:
             return None, "died without EXIT_CODE, HOLD set"
         return "replace", "job died without EXIT_CODE"
-    if now - j["launched_at"] > j["max_age_s"]:
+    if now - j["launched_at"] > _max_age(p):
         return "destroy", "exceeded max_age"
     return None, None
 
@@ -903,7 +917,7 @@ def _decide(inst, p, now, default_max_age, seen=None):
 def _backstop(inst, p, now):
     if p["job"]:
         age = now - p["job"]["launched_at"]
-        limit = p["job"]["max_age_s"]
+        limit = _max_age(p)
     else:
         age = _inst_age(inst, now)
         limit = LAUNCH_GRACE_S
@@ -1005,8 +1019,7 @@ def _age_s(inst, p, now):
 def _left_s(p, now):
     if not p or not p["job"]:
         return None
-    j = p["job"]
-    return j["max_age_s"] - (now - j["launched_at"])
+    return _max_age(p) - (now - p["job"]["launched_at"])
 
 
 def _country(geo):
